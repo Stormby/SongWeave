@@ -34,3 +34,9 @@ Choose Virtual MIDI in the output menu. In Live, enable Track for the named Dark
 - [Fire Walk With Me track-level personnel](https://www.qobuz.com/us-en/album/twin-peaks-fire-walk-with-me-soundtrack-twin-peaks-fire-walk-with-me/0093624501961) and [Badalamenti on the low instrumental colours in Mulholland Drive](https://britishfilm.org.uk/lynch/schap3/).
 - [Dale Cooper Quartet on Parole de Navarre](https://www.thedalecooperquartet.com/index.php?Itemid=108&id=5&option=com_content&view=article), [Bohren on slow playing and composed riffs](https://thequietus.com/interviews/bohren-und-der-club-of-gore-interview/), and [Johnny Jewel’s Windswept](https://johnnyjewel.bandcamp.com/album/windswept).
 - [8Dio Studio Tenor Saxophone articulations](https://8dio.com/products/studio-tenor-saxophone), [8Dio legato dynamics demonstration](https://www.youtube.com/watch?v=Zs1JN1ZNDQM), [Native Instruments VALVES voice allocation](https://docs.native-instruments.com/online-guides/valves-manual/en/playing-valves.html), and [Jazz EZX brush articulation discussion](https://www.toontrack.com/forums/topic/no-sweeping-brushes-sound/).
+
+## Version 1.1
+
+A new take gives the tenor a four-note head. It states the head, plays a shorter answer, repeats the head, and breathes. The development changes the ending and the return recalls the original contour and timing. In the noir ensemble the tenor states the theme and muted trumpet can answer. Projects saved in 1.0 retain their melody. Generate & play or apply a new Melody take to use the updated writing.
+
+Stop all MIDI stops the preview and releases notes and pedals on Dark Jazz outputs. If Live is playing, the plug-in stays silent until Live stops and starts again. CoreMIDI releases can be sent independently of audio processing. On the VST MIDI bus, releases are delivered in the next available process block. This control affects the generator's outputs. Clips dragged into Live follow Live's own transport.

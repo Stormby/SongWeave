@@ -18,7 +18,9 @@
     emit('mask',{mask:mask()});
     if(ready)emit('state',{epoch,json:JSON.stringify({...state(),midiData:route==='internal'?'':routeData})});
   }
-  function stop(){if(playing)emit('stop');playing=waiting=false;el('play').textContent='Preview';}
+  function resetPlayback(){playing=waiting=false;el('play').textContent='Preview';}
+  function stop(){if(playing)emit('stop');resetPlayback();}
+  el('silence').onclick=()=>{emit('panic');resetPlayback();drawRoll(song);say('Dark Jazz stopped. Restart Live’s transport to resume routed playback.');};
   function resetTakes(){takes=[];index=-1;}
   function edit(changes){
     stop();history.push(p);if(history.length>24)history.shift();
@@ -137,7 +139,7 @@
     emit('play',{movement,events,from:lo,length:hi-lo,bpm:score.bpm,sync:false,mask:mask(),previewMidi:draft&&route!=='internal'?encode(F.midi(score,-1,true)):''});
   }
   function hear(){
-    const score=F.compose({...p,melody:takes[index]});
+    const score=F.compose({...p,version:2,melody:takes[index]});
     const lo=score.sections[scope<0?1:scope].bar*song.barTicks;
     preview(score,lo,Math.min(score.total,lo+score.bpm/2*480),true);showTakes();
   }
@@ -158,12 +160,12 @@
     return F.parts.map((_,i)=>band.includes(i));
   }
   el('suggest').onclick=()=>edit({enabled:suggested(p.theme),automatic:true});
-  el('new').onclick=()=>{scope=-1;firstBar=0;edit({seed:seed(),melody:seed()});preview(song,0,song.total,false);};
+  el('new').onclick=()=>{scope=-1;firstBar=0;edit({version:2,seed:seed(),melody:seed()});preview(song,0,song.total,false);};
   el('undo').onclick=()=>{if(history.length){stop();p=history.pop();resetTakes();render();}};
   el('mel').onclick=()=>{takes.splice(index+1);takes.push(seed());if(takes.length>64)takes.shift();index=takes.length-1;hear();};
   el('prev').onclick=()=>{if(index>0){index--;hear();}};el('replay').onclick=hear;
-  el('apply').onclick=()=>{if(index>=0){edit({melody:takes[index]});say('Melody applied to the full song.');}};
-  el('play').onclick=()=>{if(playing){stop();drawRoll(song);return;}const lo=scope<0?0:song.sections[scope].bar*song.barTicks;
+  el('apply').onclick=()=>{if(index>=0){edit({version:2,melody:takes[index]});say('Melody applied to the full song.');}};
+  el('play').onclick=()=>{if(playing){el('silence').onclick();return;}const lo=scope<0?0:song.sections[scope].bar*song.barTicks;
     const hi=scope<0||scope===5?song.total:song.sections[scope+1].bar*song.barTicks;preview(song,lo,hi,false);};
   el('route').onchange=()=>{stop();route=el('route').value;mix();};
   el('export').onclick=()=>emit('save',files[0]);el('open').onclick=()=>emit('open');
@@ -173,7 +175,7 @@
     bridge.addEventListener('swStarted',()=>{waiting=false;});
     bridge.addEventListener('swClock',m=>{if(slot!==m.portSlot){slot=m.portSlot;instructions();}
       if(m.portError)say('Virtual ports could not open. Switch output and try again.');
-      if(playing&&!waiting){el('progress').value=(start+m.tick)/song.total;if(!m.playing){stop();drawRoll(song);}}});
+      if(playing&&!waiting){el('progress').value=(start+m.tick)/song.total;if(!m.playing){resetPlayback();drawRoll(song);}}});
     bridge.addEventListener('swMessage',m=>say(m.text));
     bridge.addEventListener('swFile',m=>{try{restore(JSON.parse(m.data));history.length=0;render();}catch(e){say(e.message);}});emit('ready');
   }else render();

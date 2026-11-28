@@ -36,3 +36,16 @@ for(const theme of Object.keys(F.themes)){
  }
 }
 assert(!F.valid({...F.defaults(),minutes:11}));console.log('All ensembles and presets, ten-minute arrangements, controllers, kit maps, duration and MIDI stems passed.');
+for(const theme of Object.keys(F.themes)){
+  const takes=new Set();
+  for(let seed=1;seed<=64;seed++){
+    const s=F.compose({...F.defaults(),minutes:4,theme,melody:(seed*2654435761)>>>0});
+    function bar(index){const start=index*s.barTicks;return s.tracks[1].filter(n=>n.t>=start&&n.t<start+s.barTicks).map(n=>[n.t-start,n.n,n.d]);}
+    const opening=bar(s.sections[1].bar);
+    assert.equal(opening.length,4);assert(new Set(opening.map(n=>n[1])).size>1);
+    assert.deepEqual(bar(s.sections[1].bar+2),opening);assert.deepEqual(bar(s.sections[4].bar),opening);
+    assert.deepEqual(bar(s.sections[1].bar+3),[]);
+    takes.add(hash(opening));
+  }
+  assert.equal(takes.size,64);
+}

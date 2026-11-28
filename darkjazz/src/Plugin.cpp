@@ -24,6 +24,7 @@ class Composer final : public AudioProcessor {
     bool temporaryPreview=false;
     double previewBpm = 90, previewFrom = 0, previewEnd = 0;
     bool followHost = true;
+    bool hostWasPlaying=false;
 public:
     LiveMidi midi;
     std::atomic<double> hostBpm {0}, progress {0};
@@ -50,6 +51,9 @@ public:
     void stop() {
         SpinLock::ScopedLockType guard(playbackLock);
         audition.stop(); active.store(false);
+    }
+    void stopOutput(bool stopHost){
+        stop();midi.stopNow(stopHost);
     }
     void start(const var& msg) {
         const auto temporaryMidi=msg["previewMidi"].toString();
@@ -78,7 +82,7 @@ public:
         std::stable_sort(notes.begin(), notes.end(), [](const auto& a, const auto& b){ return a.tick < b.tick; });
         {
             SpinLock::ScopedLockType guard(playbackLock);
-            temporaryPreview=temporaryMidi.isNotEmpty();
+            midi.armPreview();temporaryPreview=temporaryMidi.isNotEmpty();
             previewFrom = double(msg["from"]); previewEnd = previewFrom + double(msg["length"]);
             previewBpm = jlimit(20.,400.,double(msg["bpm"])); followHost = bool(msg["sync"]);
             mask.store(int(msg["mask"]) & lanes::all); previewRoom.reset(); audition.start(notes, double(msg["length"]),controls);
@@ -105,7 +109,8 @@ public:
         const bool routing=midi.routed.load();
         {
             SpinLock::ScopedTryLockType lock(playbackLock);
-            if(lock.isLocked() && transport && routing && audition.playing){audition.stop();active.store(false);}
+            if(lock.isLocked() && ((transport && routing)||(hostWasPlaying&&!transport)) && audition.playing){audition.stop();active.store(false);}
+            if(lock.isLocked())hostWasPlaying=transport;
             if(transport && routing){source=1;tick=hostTick;}
             else if(lock.isLocked() && audition.playing && output.getNumChannels()>=2){
                 source=temporaryPreview?3:2; tick=previewFrom+audition.tick; limit=previewEnd;
@@ -117,6 +122,10 @@ public:
             }
         }
         midi.block(input,output.getNumSamples(),rate,speed,source,tick,limit,mask.load(),isNonRealtime());
+    }
+    void processBlockBypassed(AudioBuffer<float>& output,MidiBuffer& input) override {
+        output.clear();input.clear();stop();
+        midi.block(input,output.getNumSamples(),getSampleRate(),60,0,0,0,0,isNonRealtime());
     }
     String state() { ScopedLock lock(stateLock); return savedState; }
     void edit(const String& value) {
@@ -263,7 +272,8 @@ class Editor final : public AudioProcessorEditor, private Timer {
             initialised = true; proc.edit(msg["json"].toString());
         }
         else if (type == "play") { proc.start(msg); send("swStarted",var{}); }
-        else if (type == "stop") proc.stop();
+        else if (type == "stop") proc.stopOutput(false);
+        else if (type == "panic") proc.stopOutput(true);
         else if (type == "mask") proc.setMask(int(msg["mask"]));
         else if (type == "save") save(decode(msg));
         else if (type == "open") open();
@@ -295,7 +305,7 @@ public:
         setResizable(true,false);setResizeLimits(760,620,1440,1000);setSize(985,760);
         web.goToURL(WebBrowserComponent::getResourceProviderRoot());startTimerHz(8);
     }
-    ~Editor() override { stopTimer(); proc.stop(); }
+    ~Editor() override { stopTimer(); proc.stopOutput(false); }
     void resized() override {
         auto bounds = getLocalBounds(); auto bar = bounds.removeFromBottom(43).reduced(9,5);
         web.setBounds(bounds);dragLabel.setBounds(bar.removeFromLeft(140));

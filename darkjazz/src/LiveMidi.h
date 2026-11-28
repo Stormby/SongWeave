@@ -1,9 +1,10 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_events/juce_events.h>
 #include "MidiTimeline.h"
 #include "VirtualPorts.h"
 
-class LiveMidi {
+class LiveMidi : private juce::Timer {
     enum { internal=0, vst=1, external=2 };
     juce::SpinLock lock;
     juce::CriticalSection configurationLock;
@@ -15,6 +16,16 @@ class LiveMidi {
     int desired=internal,mode=internal,lastTransport=0;
     bool changed=true;
     double length=0;
+    bool inhibitHost=false, previewCancelled=false;
+    juce::MidiBuffer deferredReleases;
+    double portDeadline=0;
+    void timerCallback() override {
+        const juce::SpinLock::ScopedTryLockType guard(lock);
+        if(!guard.isLocked()||mode!=external||!lastTransport||juce::Time::getMillisecondCounterHiRes()<portDeadline)return;
+        // Some hosts cease audio callbacks before delivering their stopped block.
+        silence(deferredReleases,mach_absolute_time(),48000.);
+        lastTransport=0;changed=true;
+    }
     std::array<std::uint64_t,lanes::count> lastStamp{};
     static bool decode(const juce::String& encoded,MidiTimeline& track,double& total) {
         juce::MemoryOutputStream bytes;
@@ -60,9 +71,33 @@ class LiveMidi {
             ports.send(r,channels[r],status,first,second,time);lastStamp[r]=time;
         }
     }
+    void silence(juce::MidiBuffer& out,std::uint64_t now,double rate){
+        auto release=[&](int lane,int pitch,int v,int offset){send(lane,pitch,v,offset,out,now,rate);};
+        timeline.release(release);preview.release(release);
+        for(int lane=0;lane<lanes::count;++lane){
+            for(int cc:{64,123,120}){
+                if(mode==vst)out.addEvent(juce::MidiMessage::controllerEvent(channels[lane],cc,0),0);
+                else if(mode==external)ports.send(lane,channels[lane],0xb0,cc,0,std::max(now,lastStamp[lane]));
+            }
+        }
+    }
 public:
     std::atomic<int> portNumber{0};
     std::atomic<bool> routed{false},portError{false};
+    // CoreMIDI can receive releases synchronously, even if Live suspends audio.
+    // The VST3 event bus can receive them only in a host process callback.
+    void stopNow(bool stopHost){
+        const juce::SpinLock::ScopedLockType guard(lock);
+        if(!stopHost&&lastTransport==1)return;
+        if(stopHost&&lastTransport==1)inhibitHost=true;
+        previewCancelled=true;
+        silence(deferredReleases,mach_absolute_time(),48000.);
+        lastTransport=0;
+    }
+    void armPreview(){
+        const juce::SpinLock::ScopedLockType guard(lock);
+        previewCancelled=false;
+    }
     void setPreview(const juce::String& data){
         if(data.isEmpty())return;
         MidiTimeline next;double total=0;
@@ -85,6 +120,7 @@ public:
             }
         }
         if(requested==external && !ports.open(int(state["portSlot"])))requested=internal;
+        if(requested==external&&!isTimerRunning())startTimer(100);
         portNumber.store(ports.slot);portError.store(route=="virtual"&&requested!=external);
         const auto encoded=state["midiData"].toString();
         const bool replace=requested!=internal && encoded!=lastScore;
@@ -101,20 +137,30 @@ public:
         if(!guard.isLocked()||rate<=0)return;
         const auto now=mach_absolute_time();
         auto emit=[&](int r,int p,int v,int offset){send(r,p,v,offset,out,now,rate);};
-        if(changed||lastTransport!=transport){(lastTransport==3?preview:timeline).release(emit);mode=desired;channels=desiredChannels;changed=false;}
+        if(!deferredReleases.isEmpty()){
+            out.addEvents(deferredReleases,0,-1,0);deferredReleases.clear();
+        }
+        if(transport==0)inhibitHost=false;
+        if((transport==1&&inhibitHost)||(transport>=2&&previewCancelled)||(offline&&mode==external))transport=0;
+        if(changed||lastTransport!=transport){
+            if(lastTransport&&(transport==0||mode!=desired||channels!=desiredChannels))silence(out,now,rate);
+            else (lastTransport==3?preview:timeline).release(emit);
+            mode=desired;channels=desiredChannels;changed=false;
+        }
         lastTransport=transport;
-        if(!transport||mode==internal||(offline&&mode==external)){timeline.release(emit);return;}
+        if(mode==external&&transport)portDeadline=juce::Time::getMillisecondCounterHiRes()+std::max(800.,4000.*samples/rate);
+        if(!transport||mode==internal)return;
         auto& selected=transport==3?preview:timeline;
         selected.render(tick,480.0*bpm/(60.0*rate),samples,std::min(limit,transport==3?auditionLength:length),mask,emit);
     }
     void suspend(){
         const juce::SpinLock::ScopedLockType guard(lock);
-        if(mode==external){
+        if(mode!=internal){
             auto now=mach_absolute_time();
-            juce::MidiBuffer unused;(lastTransport==3?preview:timeline).release([&](int r,int n,int v,int){send(r,n,v,0,unused,now,48000.0);});
+            silence(deferredReleases,now,48000.0);lastTransport=0;
         }
         // A VST host can only receive its pending releases in a process callback.
         changed=true;
     }
-    ~LiveMidi(){suspend();}
+    ~LiveMidi(){stopTimer();suspend();}
 };

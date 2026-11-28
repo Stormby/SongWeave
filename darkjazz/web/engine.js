@@ -7,9 +7,9 @@ const F=(()=>{
     'Bohren & der Club of Gore':{tempo:40,pace:4,scale:[0,2,3,5,7,9,10],harmony:[[0,0,3,5],[0,5,3,0],[0,3,0,4]],intervals:[0,-1,0,1,-2,2],rhythm:[.25,2.6],phrase:4,entry:2,colour:'doom',form:[0,.18,.34,.53,.67,.90],cue:'A deliberately recurring bass figure, long tenor tones and widely separated kit strokes.'},
     'Johnny Jewel':{tempo:64,pace:2,scale:[0,2,3,5,7,8,10],harmony:[[0,5,2,6],[0,3,5,2],[0,6,5,3]],intervals:[0,2,1,-2,0,-1],rhythm:[.55,2,3.5],phrase:4,entry:1,colour:'neon',form:[0,.10,.29,.51,.72,.86],cue:'A repeated synth-bass pulse and slow pad changes frame a winding, delayed horn melody.'}
   };
-  const defaults=()=>({version:1,theme:Object.keys(themes)[0],minutes:3,seed:1,melody:2,enabled:[true,true,true,false,false,true,true,true],kit:'Brushes Delight',brass:'Muted trumpet',sweep:-1});
+  const defaults=()=>({version:2,theme:Object.keys(themes)[0],minutes:3,seed:1,melody:2,enabled:[true,true,true,false,false,true,true,true],kit:'Brushes Delight',brass:'Muted trumpet',sweep:-1});
   const seedOK=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff;
-  const valid=p=>p?.version===1&&Object.hasOwn(themes,p.theme)&&Number.isInteger(p.minutes)&&p.minutes>=1&&p.minutes<=10&&seedOK(p.seed)&&seedOK(p.melody)&&Array.isArray(p.enabled)&&p.enabled.length===8&&p.enabled.every(v=>typeof v==='boolean')&&p.enabled.some(Boolean)&&['Brushes Delight','Tight Ambient'].includes(p.kit)&&['Muted trumpet','VALVES ensemble'].includes(p.brass)&&Number.isInteger(p.sweep)&&p.sweep>=-1&&p.sweep<=127;
+  const valid=p=>(p?.version===1||p?.version===2)&&Object.hasOwn(themes,p.theme)&&Number.isInteger(p.minutes)&&p.minutes>=1&&p.minutes<=10&&seedOK(p.seed)&&seedOK(p.melody)&&Array.isArray(p.enabled)&&p.enabled.length===8&&p.enabled.every(v=>typeof v==='boolean')&&p.enabled.some(Boolean)&&['Brushes Delight','Tight Ambient'].includes(p.kit)&&['Muted trumpet','VALVES ensemble'].includes(p.brass)&&Number.isInteger(p.sweep)&&p.sweep>=-1&&p.sweep<=127;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
   const pick=(a,r)=>a[Math.floor(r()*a.length)];
@@ -34,6 +34,27 @@ const F=(()=>{
       return {degree,delay:(m()-.45)*.18,accent:m()*10,gate:.66+m()*.31};
     });}
     const motif=makeCell(),reply=makeCell(),offset=pick([0,1,2],m),shape=pick([0,1,2],m);
+    // A phrase is chosen once per take. Its attack rhythm and interval contour
+    // are kept together across repetitions, including the return from the bridge.
+    const gestures={
+      noir:{shapes:[[0,2,1,0],[0,1,3,2],[0,0,2,1]],grids:[[.36,1.05,1.64,2.52],[.18,1.54,2.08,2.65]]},
+      mystery:{shapes:[[0,1,0,-1],[0,0,-1,0],[0,2,1,0]],grids:[[.24,1.57,2.06,2.74],[.5,1.8,2.28,2.95]]},
+      quartet:{shapes:[[0,3,2,0],[0,-1,2,1],[0,2,0,-1]],grids:[[.7,1.42,1.88,2.76],[.39,1.85,2.38,3.1]]},
+      doom:{shapes:[[0,0,-1,-2],[0,1,0,-1],[0,-2,-1,0]],grids:[[.22,1.83,2.47,2.99],[.32,1.64,2.42,3.08]]},
+      neon:{shapes:[[0,2,4,3],[0,1,3,2],[0,-1,1,0]],grids:[[.53,1.21,1.77,2.52],[.36,1.08,2.02,2.70]]}
+    };
+    const gesture=gestures[colour],contour=pick(gesture.shapes,m),grid=pick(gesture.grids,m);
+    const sign=pick([1,1,-1],m),home=pick([0,2,4],m),pickup=m()*.19;
+    const hook=grid.map((at,j)=>({at:at+pickup+(m()-.5)*.05,
+      degree:home+sign*contour[j],accent:[2,0,8,3][j]+m()*3}));
+    // Transpose the entire phrase by octaves, never fold individual intervals.
+    let base=48;
+    while(Math.min(...hook.map(n=>pitch(base,n.degree)))<49)base+=12;
+    while(Math.max(...hook.map(n=>pitch(base,n.degree)))>72)base-=12;
+    function nearestChord(degree,h){
+      const choices=[h-7,h-5,h-3,h,h+2,h+4,h+7];
+      return choices.reduce((best,n)=>Math.abs(n-degree)<Math.abs(best-degree)?n:best);
+    }
     const lead=enabled[1]?1:enabled[2]&&p.brass==='Muted trumpet'?2:enabled[0]?0:enabled[5]?5:-1;
     let sec=0;
     for(let b=0;b<bars;b++){
@@ -69,7 +90,30 @@ const F=(()=>{
         if(colour==='neon'||sec===2)add(5,pos+3.63,.35,fit(pitch(60,h+2),60,80),accent-14);
       }
       const activeHorn=last||alone||((sec!==0||b>=style.entry)&&local%style.phrase!==style.phrase-1&&(colour!=='mystery'||local%3===0));
-      if(activeHorn){
+      if(p.version===2&&lead>=0){
+        const phase=local%4,statement=phase===0||phase===2;
+        const speak=last||(sec!==0||local>=style.entry||alone)&&(statement||phase===1);
+        if(speak){
+          const answer=!statement,fragment=sec===3;
+          const notes=last?[{at:.28,degree:nearestChord(home,0),accent:0}]:
+            answer?[{at:.42,degree:hook[2].degree,accent:2},
+                    {at:1.85,degree:nearestChord(hook[3].degree,h),accent:-3}]:
+            fragment?hook.slice(0,2):hook;
+          const trumpetReply=colour==='noir'&&enabled[1]&&enabled[2]&&p.brass==='Muted trumpet'&&answer;
+          for(const [j,event] of notes.entries()){
+            let degree=event.degree;
+            if(sec===2&&statement&&j>=2)degree=j===2?degree+1:nearestChord(degree,h);
+            const raw=pitch(base,degree),n=clamp(raw,49,72);
+            const next=notes[j+1],different=next&&degree!==next.degree;
+            const length=next?next.at-event.at+(different?.032:-.065):Math.max(.3,(last?3.7:3.68)-event.at);
+            const soloist=trumpetReply?2:lead;
+            add(soloist,pos+event.at,length,soloist===1?n:fit(n+12,60,79),accent+8+event.accent);
+          }
+          if(enabled[2]&&lead!==2&&p.brass==='Muted trumpet'&&!trumpetReply&&(last||phase===2)){
+            add(2,pos+.25,1.6,fit(pitch(60,h+4),56,77),accent-9);
+          }
+        }
+      }else if(p.version===1&&activeHorn){
         const cell=sec===2||sec===3?reply:motif;
         const grid=last?[.15]:style.rhythm.filter((_,j)=>j===0||!(colour==='doom'&&local%2===0)&&!(shape===1&&j===2&&local%2===1));
         grid.forEach((at,j)=>{

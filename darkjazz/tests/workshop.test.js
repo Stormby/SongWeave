@@ -24,3 +24,6 @@ assert(Buffer.from(msgs.at(-1).data,'base64').readUInt16BE(10)===1+before.enable
 ids.save.onclick();const saved=Buffer.from(msgs.at(-1).data,'base64').toString();
 handlers.swFile({data:saved});assert.deepEqual(state().project,JSON.parse(saved).project);
 console.log('Ensemble selection, external draft, undo, selective export and project restore passed.');
+ids.silence.onclick();assert.equal(msgs.at(-1).type,'panic');
+const legacy={...state(),project:{...state().project,version:1}};handlers.swFile({data:JSON.stringify(legacy)});
+assert.equal(state().project.version,1);ids.mel.onclick();ids.apply.onclick();assert.equal(state().project.version,2);

@@ -41,7 +41,7 @@ static void restore(juce::AudioProcessor& p,const juce::var& state){
 }
 struct MidiReader {
     MIDIClientRef client=0;MIDIPortRef input=0;
-    std::atomic<unsigned> on{0},off{0},wrong{0};
+    std::atomic<unsigned> on{0},off{0},wrong{0},panic{0};
     static void receive(const MIDIPacketList* packets,void* context,void* source){
         auto& self=*static_cast<MidiReader*>(context);
         const int lane=int(reinterpret_cast<intptr_t>(source))-1;
@@ -49,6 +49,10 @@ struct MidiReader {
         for(UInt32 i=0;i<packets->numPackets;i++,packet=MIDIPacketNext(packet)){
             for(unsigned j=0;j+2<packet->length;j+=3){
                 const auto* d=packet->data+j;
+                if((d[0]&0xf0)==0xb0){
+                    if((d[0]&15)==lane+7 && d[1]==120&&!d[2])self.panic.fetch_or(1u<<lane);
+                    continue;
+                }
                 if((d[0]&15)!=lane+7 || d[1]!=60+lane){self.wrong.fetch_or(1u<<lane);continue;}
                 if((d[0]&0xf0)==0x90 && d[2]==100)self.on.fetch_or(1u<<lane);
                 if((d[0]&0xf0)==0x80 || ((d[0]&0xf0)==0x90 && !d[2]))self.off.fetch_or(1u<<lane);
@@ -89,13 +93,13 @@ int main(){
             output.clear();processor->processBlock(audio,output);
         };
         auto notes=[&](bool on,bool exactOffsets){
-            unsigned lanes=0;
-            for(auto e:output){auto m=e.getMessage();check(on?m.isNoteOn():m.isNoteOff(),"correct event kind");
+            unsigned lanes=0;int count=0;
+            for(auto e:output){auto m=e.getMessage();if(m.isController())continue;++count;check(on?m.isNoteOn():m.isNoteOff(),"correct event kind");
                 int r=m.getChannel()-8;check(r>=0 && r<8 && m.getNoteNumber()==60+r,"independent channel assignment");
                 if(exactOffsets)check(e.samplePosition==(r+1)*50,"sample accurate VST3 start");
                 lanes|=1u<<r;
             }
-            check(lanes==255 && output.getNumEvents()==8,"exactly one event per lane");
+            check(lanes==255 && count==8,"exactly one event per lane");
         };
         restore(*processor,state("vst"));
         block(0,true);notes(true,true);block(10.24,false);notes(false,false);
@@ -134,10 +138,33 @@ int main(){
             previewRoute.block(auditionOut,512,24000,60,1,0,1920,255,false);
             for(const auto e:auditionOut)check(!e.getMessage().isPitchWheel()||e.getMessage().getPitchWheelValue()==8192,"accepted timeline restored");
         }
+        {
+            LiveMidi route;route.configure(state("vst",true));MidiBuffer events;
+            auto run=[&](int source,double tick){events.clear();route.block(events,512,24000,60,source,tick,1920,255,false);};
+            run(1,0);route.stopNow(true);run(1,12);
+            unsigned kills=0,pedals=0,offs=0;
+            for(auto e:events){const auto m=e.getMessage();check(!m.isNoteOn(),"stop prevents same-block restart");
+                unsigned bit=1u<<(m.getChannel()-8);
+                if(m.isController()&&m.getControllerNumber()==120)kills|=bit;
+                if(m.isController()&&m.getControllerNumber()==64&&m.getControllerValue()==0)pedals|=bit;
+                if(m.isNoteOff())offs|=bit;
+            }
+            check((kills&pedals&offs)==255,"all held notes released and all channels silenced");
+            run(1,20);check(events.isEmpty(),"remains silent while host rolls");
+            run(0,0);run(1,0);bool restarted=false;
+            for(auto e:events)restarted|=e.getMessage().isNoteOn();check(restarted,"new transport start resumes");
+            run(0,0);route.setPreview(state("vst",true)["midiData"].toString());route.armPreview();run(3,0);
+            route.stopNow(false);run(3,12);
+            for(auto e:events)check(!e.getMessage().isNoteOn(),"cancelled draft stays silent");
+        }
         MidiReader reader(slot);
         VirtualPorts second;check(second.open(slot)&&second.slot!=slot,"duplicate instances have separate port names");
         block(0,true);check(output.isEmpty(),"virtual mode does not double-send VST notes");reader.wait(reader.on);
-        block(10.24,false);reader.wait(reader.off);
+        block(10.24,false);reader.wait(reader.off);reader.wait(reader.panic);
+        reader.panic.store(0);block(0,true);
+        // No stopped audio block follows. Pump the message loop as Live does.
+        for(int i=0;i<200 && reader.panic.load()!=255;i++)CFRunLoopRunInMode(kCFRunLoopDefaultMode,.01,false);
+        check(reader.panic.load()==255,"virtual ports silence after host suspends callbacks");
         processor->releaseResources();processor.reset();
         std::unique_ptr<AudioProcessor> recalled(createPluginFilter());restore(*recalled,persisted);
         MemoryBlock again;recalled->getStateInformation(again);

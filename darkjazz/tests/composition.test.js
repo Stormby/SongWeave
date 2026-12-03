@@ -39,7 +39,7 @@ assert(!F.valid({...F.defaults(),minutes:11}));console.log('All ensembles and pr
 for(const theme of Object.keys(F.themes)){
   const takes=new Set();
   for(let seed=1;seed<=64;seed++){
-    const s=F.compose({...F.defaults(),minutes:4,theme,melody:(seed*2654435761)>>>0});
+    const s=F.compose({...F.defaults(),version:2,minutes:4,theme,melody:(seed*2654435761)>>>0});
     function bar(index){const start=index*s.barTicks;return s.tracks[1].filter(n=>n.t>=start&&n.t<start+s.barTicks).map(n=>[n.t-start,n.n,n.d]);}
     const opening=bar(s.sections[1].bar);
     assert.equal(opening.length,4);assert(new Set(opening.map(n=>n[1])).size>1);
@@ -49,3 +49,24 @@ for(const theme of Object.keys(F.themes)){
   }
   assert.equal(takes.size,64);
 }
+for(const theme of Object.keys(F.themes))for(const phraseBeats of [16,24,32]){
+  for(let take=1;take<=24;take++){
+    const enabled=[false,true,true,false,false,false,false,false];
+    const p={...F.defaults(),theme,phraseBeats,minutes:3,seed:take*173,melody:Math.imul(take,2654435761)>>>0,enabled};
+    const score=F.compose(p),span=phraseBeats*F.ppq;
+    for(const lane of [1,2]){
+      const opening=score.tracks[lane].filter(n=>n.t<span),pitches=opening.map(n=>n.n);
+      assert(new Set(pitches).size>=5,theme+' repeated pitches');
+      assert(opening.some(n=>n.t>span*.73));
+      assert(opening.every(n=>n.t+n.d<=span));assert(opening.some((n,i)=>i&&opening[i-1].t+opening[i-1].d<n.t-50));
+      const bars=Array.from({length:phraseBeats/4},(_,bar)=>opening.filter(n=>Math.floor(n.t/1920)===bar).map(n=>n.n).join(','));
+      assert(new Set(bars).size>=Math.min(4,bars.length));
+      const next=score.tracks[lane].filter(n=>n.t>=span&&n.t<2*span);
+      assert.notDeepEqual(pitches,next.map(n=>n.n));
+    }
+    const chords=F.compose({...p,brass:'VALVES ensemble'}).tracks[2].filter(n=>n.t<span);
+    const voices=new Map();for(const n of chords)voices.set(n.t,Math.max(n.n,voices.get(n.t)||0));
+    assert(voices.size<chords.length);assert(new Set(voices.values()).size>=5);
+  }
+}
+console.log('Verified tenor and brass phrases, second-phrase variation, breath gaps and VALVES top lines.');

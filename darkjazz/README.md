@@ -40,3 +40,7 @@ Choose Virtual MIDI in the output menu. In Live, enable Track for the named Dark
 A new take gives the tenor a four-note head. It states the head, plays a shorter answer, repeats the head, and breathes. The development changes the ending and the return recalls the original contour and timing. In the noir ensemble the tenor states the theme and muted trumpet can answer. Projects saved in 1.0 retain their melody. Generate & play or apply a new Melody take to use the updated writing.
 
 Stop all MIDI stops the preview and releases notes and pedals on Dark Jazz outputs. If Live is playing, the plug-in stays silent until Live stops and starts again. CoreMIDI releases can be sent independently of audio processing. On the VST MIDI bus, releases are delivered in the next available process block. This control affects the generator's outputs. Clips dragged into Live follow Live's own transport.
+
+## Version 1.2
+
+New horn takes default to eight bars (32 beats). In Melody takes choose 16, 24 or 32 beats and audition the full phrase. Each line introduces a gesture, answers it, reaches a higher point and settles back into the harmony. Later phrases reshape the idea. In a duet, tenor and muted trumpet alternate foreground and answering roles; VALVES uses a moving upper melody with chord support on selected attacks. Earlier projects keep their saved notes until you generate or apply a new take or change the phrase length.

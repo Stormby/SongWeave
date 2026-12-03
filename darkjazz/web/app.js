@@ -40,7 +40,7 @@
     return {name,data:lane>=0&&!song.tracks[lane].length?'':encode(F.midi(song,lane))};
   }
   function showTakes(){
-    el('mel').disabled=!(p.enabled[0]||p.enabled[1]||p.enabled[5]||p.enabled[2]&&p.brass==='Muted trumpet');
+    el('mel').disabled=!(p.enabled[0]||p.enabled[1]||p.enabled[5]||p.enabled[2]);
     el('prev').disabled=index<1;el('replay').disabled=el('apply').disabled=index<0;
     el('take').textContent=index>=0?'Take '+(index+1)+' · audition':'Keep the backing while trying a new phrase.';
   }
@@ -107,6 +107,7 @@
   function render(){
     if(ready)emit('clearDrags');song=F.compose(p);routeData=encode(F.midi(song,-1,true));files=[-1,0,1,2,3,4,5,6,7].map(file);
     for(const id of ['theme','kit','brass','minutes'])el(id).value=p[id];
+    el('phraseBeats').value=p.phraseBeats||32;
     el('sweep').value=p.sweep<0?'':p.sweep;el('route').value=route;el('undo').disabled=!history.length;
     el('time').textContent=p.minutes+':00 · '+song.bpm+' BPM';el('cue').textContent=F.themes[p.theme].cue;
     
@@ -139,9 +140,10 @@
     emit('play',{movement,events,from:lo,length:hi-lo,bpm:score.bpm,sync:false,mask:mask(),previewMidi:draft&&route!=='internal'?encode(F.midi(score,-1,true)):''});
   }
   function hear(){
-    const score=F.compose({...p,version:2,melody:takes[index]});
-    const lo=score.sections[scope<0?1:scope].bar*song.barTicks;
-    preview(score,lo,Math.min(score.total,lo+score.bpm/2*480),true);showTakes();
+    const score=F.compose({...p,version:3,melody:takes[index]});
+    const span=(p.phraseBeats||32)*480;
+    const lo=Math.floor(score.sections[scope<0?1:scope].bar*song.barTicks/span)*span;
+    preview(score,lo,Math.min(score.total,lo+span),true);showTakes();
   }
   options('theme',Object.keys(F.themes),Object.keys(F.themes));
   const mins=Array.from({length:10},(_,i)=>i+1);options('minutes',mins.map(x=>x+' min'),mins);
@@ -150,6 +152,7 @@
     if(id==='theme'&&p.automatic!==false)edit({theme:value,enabled:suggested(value)});
     else edit({[id]:value});
   };
+  el('phraseBeats').onchange=()=>edit({version:3,phraseBeats:Number(el('phraseBeats').value)});
   el('sweep').onchange=()=>{
     const sweep=el('sweep').value===''?-1:Number(el('sweep').value);
     if(Number.isInteger(sweep)&&sweep>=-1&&sweep<=127)edit({sweep});else render();
@@ -160,11 +163,11 @@
     return F.parts.map((_,i)=>band.includes(i));
   }
   el('suggest').onclick=()=>edit({enabled:suggested(p.theme),automatic:true});
-  el('new').onclick=()=>{scope=-1;firstBar=0;edit({version:2,seed:seed(),melody:seed()});preview(song,0,song.total,false);};
+  el('new').onclick=()=>{scope=-1;firstBar=0;edit({version:3,seed:seed(),melody:seed()});preview(song,0,song.total,false);};
   el('undo').onclick=()=>{if(history.length){stop();p=history.pop();resetTakes();render();}};
   el('mel').onclick=()=>{takes.splice(index+1);takes.push(seed());if(takes.length>64)takes.shift();index=takes.length-1;hear();};
   el('prev').onclick=()=>{if(index>0){index--;hear();}};el('replay').onclick=hear;
-  el('apply').onclick=()=>{if(index>=0){edit({version:2,melody:takes[index]});say('Melody applied to the full song.');}};
+  el('apply').onclick=()=>{if(index>=0){edit({version:3,melody:takes[index]});say('Melody applied to the full song.');}};
   el('play').onclick=()=>{if(playing){el('silence').onclick();return;}const lo=scope<0?0:song.sections[scope].bar*song.barTicks;
     const hi=scope<0||scope===5?song.total:song.sections[scope+1].bar*song.barTicks;preview(song,lo,hi,false);};
   el('route').onchange=()=>{stop();route=el('route').value;mix();};

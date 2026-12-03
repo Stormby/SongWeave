@@ -26,4 +26,6 @@ handlers.swFile({data:saved});assert.deepEqual(state().project,JSON.parse(saved)
 console.log('Ensemble selection, external draft, undo, selective export and project restore passed.');
 ids.silence.onclick();assert.equal(msgs.at(-1).type,'panic');
 const legacy={...state(),project:{...state().project,version:1}};handlers.swFile({data:JSON.stringify(legacy)});
-assert.equal(state().project.version,1);ids.mel.onclick();ids.apply.onclick();assert.equal(state().project.version,2);
+assert.equal(state().project.version,1);ids.mel.onclick();ids.apply.onclick();assert.equal(state().project.version,3);
+ids.phraseBeats.value='24';ids.phraseBeats.onchange();assert.equal(state().project.phraseBeats,24);
+ids.mel.onclick();assert.equal(msgs.filter(m=>m.type==='play').at(-1).length,24*480);

@@ -7,12 +7,92 @@ const F=(()=>{
     'Bohren & der Club of Gore':{tempo:40,pace:4,scale:[0,2,3,5,7,9,10],harmony:[[0,0,3,5],[0,5,3,0],[0,3,0,4]],intervals:[0,-1,0,1,-2,2],rhythm:[.25,2.6],phrase:4,entry:2,colour:'doom',form:[0,.18,.34,.53,.67,.90],cue:'A deliberately recurring bass figure, long tenor tones and widely separated kit strokes.'},
     'Johnny Jewel':{tempo:64,pace:2,scale:[0,2,3,5,7,8,10],harmony:[[0,5,2,6],[0,3,5,2],[0,6,5,3]],intervals:[0,2,1,-2,0,-1],rhythm:[.55,2,3.5],phrase:4,entry:1,colour:'neon',form:[0,.10,.29,.51,.72,.86],cue:'A repeated synth-bass pulse and slow pad changes frame a winding, delayed horn melody.'}
   };
-  const defaults=()=>({version:2,theme:Object.keys(themes)[0],minutes:3,seed:1,melody:2,enabled:[true,true,true,false,false,true,true,true],kit:'Brushes Delight',brass:'Muted trumpet',sweep:-1});
+  const defaults=()=>({version:3,phraseBeats:32,theme:Object.keys(themes)[0],minutes:3,seed:1,melody:2,enabled:[true,true,true,false,false,true,true,true],kit:'Brushes Delight',brass:'Muted trumpet',sweep:-1});
   const seedOK=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff;
-  const valid=p=>(p?.version===1||p?.version===2)&&Object.hasOwn(themes,p.theme)&&Number.isInteger(p.minutes)&&p.minutes>=1&&p.minutes<=10&&seedOK(p.seed)&&seedOK(p.melody)&&Array.isArray(p.enabled)&&p.enabled.length===8&&p.enabled.every(v=>typeof v==='boolean')&&p.enabled.some(Boolean)&&['Brushes Delight','Tight Ambient'].includes(p.kit)&&['Muted trumpet','VALVES ensemble'].includes(p.brass)&&Number.isInteger(p.sweep)&&p.sweep>=-1&&p.sweep<=127;
+  const valid=p=>([1,2,3].includes(p?.version)&&(p.phraseBeats===undefined||[16,24,32].includes(p.phraseBeats)))&&Object.hasOwn(themes,p.theme)&&Number.isInteger(p.minutes)&&p.minutes>=1&&p.minutes<=10&&seedOK(p.seed)&&seedOK(p.melody)&&Array.isArray(p.enabled)&&p.enabled.length===8&&p.enabled.every(v=>typeof v==='boolean')&&p.enabled.some(Boolean)&&['Brushes Delight','Tight Ambient'].includes(p.kit)&&['Muted trumpet','VALVES ensemble'].includes(p.brass)&&Number.isInteger(p.sweep)&&p.sweep>=-1&&p.sweep<=127;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
   const pick=(a,r)=>a[Math.floor(r()*a.length)];
+  // Four melodic sentences per phrase: an opening gesture, a related answer,
+  // an expansion to a high point, and a descent to the current harmony.
+  function writeHornPhrases(p,style,bars,harmony,sections,pitch,add){
+    const beats=p.phraseBeats||32,duet=p.enabled[1]&&p.enabled[2];
+    const profiles={
+      noir:   {rise:9,  rhythms:[[0,.17,.42,.69],[.08,.38,.49,.73],[0,.38,.65]], sway:.07},
+      mystery:{rise:6,  rhythms:[[.06,.37,.68],[0,.51,.76],[.13,.48,.70]], sway:.035},
+      quartet:{rise:10, rhythms:[[.09,.35,.43,.72],[.14,.45,.67],[0,.31,.54,.77]], sway:.11},
+      doom:   {rise:7,  rhythms:[[0,.46,.70],[.08,.38,.74],[.06,.57,.79]], sway:.035},
+      neon:   {rise:10, rhythms:[[.06,.23,.50,.72],[0,.34,.51,.74],[.12,.41,.68]], sway:.055}
+    };
+    const profile=profiles[style.colour];
+    for(const lane of [1,2]){
+      if(!p.enabled[lane])continue;
+      const ensemble=lane===2&&p.brass==='VALVES ensemble';
+      const random=rng((p.melody^(lane===1?0x95441a73:0xa5c86792))>>>0);
+      const low=lane===1?49:57,high=lane===1?72:81;
+      const scale=[];
+      for(let d=-14;d<=28;d++){const n=pitch(48,d);if(n>=low&&n<=high)scale.push({d,n});}
+      const centre=low+pick([4,5,7,8],random),peak=centre+profile.rise;
+      const direction=pick([-1,1,1],random),turn=pick([1,2,3],random);
+      const head=[0,direction*turn,direction*(turn+1),direction];
+      const signature=pick(profile.rhythms,random),peakPart=pick([.54,.63,.71],random);
+      const pickTone=(target,previous,h,land,usage,recent)=>{
+        const chord=scale.filter(t=>[0,2,4,6].includes(((t.d-h)%7+7)%7));
+        const choices=land?chord:scale;
+        let best=choices[0],cost=Infinity;
+        for(const tone of choices){
+          const leap=Math.abs(tone.n-previous);
+          const value=Math.abs(tone.n-target)+Math.max(0,leap-5)*1.4+(tone.n===previous?6:0)
+            +Math.min(3,usage.get(tone.n)||0)*1.65+(recent.includes(tone.n)?1.75:0);
+          if(value<cost){cost=value;best=tone;}
+        }
+        return best.n;
+      };
+      let previous=centre;
+      for(let start=0,phrase=0;start<bars*4;start+=beats,phrase++){
+        const length=Math.min(beats,bars*4-start),events=[],usage=new Map();
+        const section=sections.filter(s=>s.bar*4<=start).length-1;
+        const turnBack=section===4,shift=turnBack?0:pick([-2,0,0,2,3],random);
+        const form=[centre+shift,centre+4+shift,peak+shift,centre+4];
+        const sequenceLift=pick([1.5,2.5,3.5],random);
+        for(let part=0;part<4;part++){
+          const span=length/4,at=start+part*span;
+          const forefront=!duet||((part<2)===(lane===(phrase%2?2:1)));
+          const sparse=!forefront||(section===3&&part===1);
+          const pattern=sparse?[pick([.12,.23],random),pick([.59,.71],random)]:
+            part===0&&(phrase===0||turnBack||phrase%3===0)?signature:pick(profile.rhythms,random);
+          const invert=part===1?-1:1;
+          for(let j=0;j<pattern.length;j++){
+            const fraction=pattern[j],end=part===3&&j===pattern.length-1;
+            const t=at+span*fraction+(j?Math.min(profile.sway,span*.035)*(random()-.3):0);
+            const h=harmony[Math.min(bars-1,Math.floor(t/4))];
+            const bend=part===2?(fraction<peakPart?fraction*6:(1-fraction)*3):part===3?-fraction*5:0;
+            const travel=part===1?sequenceLift*fraction:part===0?1.5*fraction:0;
+            const target=form[part]+travel+bend+invert*head[j%head.length]+(sparse?-2:0);
+            let n=pickTone(target,previous,h,j===0||end,usage,events.slice(-3).map(e=>e.n));
+            if(end&&start+length===bars*4){
+              const tonic=scale.filter(x=>(x.d%7+7)%7===0);
+              n=tonic.reduce((a,b)=>Math.abs(a.n-previous)<=Math.abs(b.n-previous)?a:b).n;
+            }
+            events.push({t,n,h,part,j,sparse,v:Math.round(46+part*2+8*Math.sin(Math.PI*(t-start)/length)+(forefront?7:-5)+(j===0?4:0)+random()*3)});
+            usage.set(n,(usage.get(n)||0)+1);previous=n;
+          }
+        }
+        for(let i=0;i<events.length;i++){
+          const e=events[i],next=events[i+1],gap=(next?next.t:start+length)-e.t;
+          const breath=!next||next.part!==e.part||e.sparse||e.j===1&&gap>2.7;
+          const duration=breath?Math.min(gap-.12,gap*.85,3.35):gap+(next.n===e.n?-.075:.028);
+          if(ensemble&&(e.j===0||!next)){
+            const lower=scale.filter(x=>x.n<e.n-2&&[0,2,4].includes(((x.d-e.h)%7+7)%7));
+            const inner=lower.length?lower[lower.length-1].n:e.n-7;
+            add(lane,e.t,Math.max(.1,duration-.04),inner,e.v-12);
+            add(lane,e.t,Math.max(.1,duration-.04),pitch(36,e.h),e.v-16);
+          }
+          add(lane,e.t,Math.max(.08,duration),e.n,e.v);
+        }
+      }
+    }
+  }
   function compose(p){
     if(!valid(p))throw Error('Choose a Dark Jazz project.');
     const style=themes[p.theme],colour=style.colour,r=rng(p.seed),m=rng(p.melody);
@@ -56,11 +136,13 @@ const F=(()=>{
       return choices.reduce((best,n)=>Math.abs(n-degree)<Math.abs(best-degree)?n:best);
     }
     const lead=enabled[1]?1:enabled[2]&&p.brass==='Muted trumpet'?2:enabled[0]?0:enabled[5]?5:-1;
+    const harmony=[];
     let sec=0;
     for(let b=0;b<bars;b++){
       while(sec<5&&b>=sections[sec+1].bar)sec++;
       const local=b-sections[sec].bar,pos=b*4,last=b===bars-1;
       const h=last?0:(sec===2||sec===3?bridge:ground)[Math.floor(local/style.pace)%4];
+      harmony.push(h);
       const root=fit(pitch(36,h),36,49),power=[.30,.55,.72,.33,.86,.40][sec];
       const accent=34+power*25,minorThird=fit(pitch(48,h+2),47,61);
       const seventh=fit(pitch(48,h+6),52,66),ninth=fit(pitch(60,h+8),62,77);
@@ -80,7 +162,7 @@ const F=(()=>{
         if(colour==='quartet'||colour==='mystery')add(4,pos+.4,length-.42,fit(pitch(48,h+4),48,61),accent-24);
       }
       [minorThird,seventh,...(sec===4?[ninth]:[])].forEach(n=>add(3,pos+.15,3.79,n,accent-18));
-      if(p.brass==='VALVES ensemble'&&(alone||local%2===0||last)){
+      if(p.version<3&&p.brass==='VALVES ensemble'&&(alone||local%2===0||last)){
         // Simultaneous attacks keep chord tones in one VALVES voice-detection window.
         [root,minorThird,seventh,ninth].forEach(n=>add(2,pos+.18,3.55,n,accent-7));
       }
@@ -90,7 +172,7 @@ const F=(()=>{
         if(colour==='neon'||sec===2)add(5,pos+3.63,.35,fit(pitch(60,h+2),60,80),accent-14);
       }
       const activeHorn=last||alone||((sec!==0||b>=style.entry)&&local%style.phrase!==style.phrase-1&&(colour!=='mystery'||local%3===0));
-      if(p.version===2&&lead>=0){
+      if((p.version===2||p.version===3&&!enabled[1]&&!enabled[2])&&lead>=0){
         const phase=local%4,statement=phase===0||phase===2;
         const speak=last||(sec!==0||local>=style.entry||alone)&&(statement||phase===1);
         if(speak){
@@ -142,6 +224,7 @@ const F=(()=>{
         if(brush&&p.sweep>=0&&local%2===0)hit(1.0,p.sweep,accent-18,5,1.24);
       }
     }
+    if(p.version===3)writeHornPhrases(p,style,bars,harmony,sections,pitch,add);
     tracks.forEach(lane=>{
       lane.sort((a,b)=>a.t-b.t||a.n-b.n);const prior=new Map();
       for(const n of lane){const old=prior.get(n.n);if(old&&old.t+old.d>=n.t)old.d=Math.max(0,n.t-old.t-1);prior.set(n.n,n);}
